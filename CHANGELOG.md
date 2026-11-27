@@ -7,6 +7,8 @@ All notable changes to Echidra are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Personas Analytics loads quickly for personas with many sessions; it used
+  to time out on large databases.
 - Personas Analytics and the persona list show what went wrong and what to
   do next, instead of a status code like "analytics 503".
 - Error messages across the dashboard and alert tests now say what to do

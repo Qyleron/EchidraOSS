@@ -127,6 +127,13 @@ CREATE INDEX IF NOT EXISTS classifier_signals_run_id_idx
 CREATE INDEX IF NOT EXISTS classifier_signals_type_key_idx
     ON classifier_signals (signal_type, signal_key);
 
+-- Personas Analytics counts MITRE techniques; the mitre_tag rows are a
+-- small slice spread across a very large table, so this index holds only
+-- them (and the value counted) instead of reading the whole table.
+CREATE INDEX IF NOT EXISTS classifier_signals_mitre_tag_idx
+    ON classifier_signals (classifier_run_id) INCLUDE (signal_value)
+    WHERE signal_type = 'mitre_tag';
+
 CREATE TABLE IF NOT EXISTS manual_labels (
     id UUID PRIMARY KEY,
     classifier_run_id UUID REFERENCES classifier_runs(id) ON DELETE SET NULL,

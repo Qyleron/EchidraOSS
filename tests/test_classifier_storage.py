@@ -2008,3 +2008,20 @@ def test_reset_dashboard_user_password_sets_hash_and_clears_that_users_lockout(m
     assert "session_version = session_version + 1" in RESET_DASHBOARD_USER_PASSWORD_SQL
     assert "DELETE FROM login_failures" in RESET_DASHBOARD_USER_PASSWORD_SQL
     assert "LIKE" not in RESET_DASHBOARD_USER_PASSWORD_SQL
+
+
+def test_persona_techniques_query_can_use_the_mitre_tag_index():
+    """Personas Analytics timed out (10 s statement limit) on a 9.9M-row
+    classifier_signals table: the mitre_tag rows are scattered across it.
+    A partial index holds just those rows. Postgres only uses a partial
+    index when the query repeats its condition exactly, so both are pinned."""
+    from classifier.storage.repository import SCHEMA_PATH, SELECT_PERSONA_TOP_TECHNIQUES_SQL
+
+    schema = " ".join(SCHEMA_PATH.read_text(encoding="utf-8").split())
+    assert (
+        "CREATE INDEX IF NOT EXISTS classifier_signals_mitre_tag_idx "
+        "ON classifier_signals (classifier_run_id) INCLUDE (signal_value) "
+        "WHERE signal_type = 'mitre_tag';"
+    ) in schema
+    assert "cs.signal_type = 'mitre_tag'" in SELECT_PERSONA_TOP_TECHNIQUES_SQL
+    assert "cs.classifier_run_id" in SELECT_PERSONA_TOP_TECHNIQUES_SQL
