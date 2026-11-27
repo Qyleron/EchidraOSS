@@ -1104,12 +1104,15 @@
       try {
         const response = await fetch("/auth/logout", { method: "POST", signal: controller.signal });
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          // Echidra answered, so its own message says why (eg. the database is down).
+          const failure = new Error(await responseErrorMessage(response));
+          failure.fromServer = true;
+          throw failure;
         }
         window.location.assign("/auth");
       } catch (error) {
         console.error(error);
-        showNotice("Couldn't log out. Check that Echidra is running, then try again.", { error: true });
+        showNotice(error.fromServer ? error.message : "Couldn't log out. Check that Echidra is running, then try again.", { error: true });
         logoutButton.disabled = false;
         logoutButton.textContent = "Log Out";
         logoutButton.focus();
@@ -1236,11 +1239,13 @@
           showNotice("Couldn't export: the range starts after it ends. Choose a valid range and apply it.", { error: true });
           return;
         }
-        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        if (!response.ok) throw new Error(await responseErrorMessage(response));
         text = await response.text();
       } catch (error) {
         console.error(error);
-        showNotice("Couldn't load the blocklist. Try again.", { error: true });
+        showNotice(`Couldn't load the blocklist: ${error instanceof TypeError
+          ? "Can't reach Echidra. Check your connection or SSH tunnel, then try again."
+          : error.message}`, { error: true });
         return;
       }
       if (!text) {

@@ -843,7 +843,10 @@ def test_classify_session_endpoint_hides_unhandled_exception_details(monkeypatch
         route.endpoint(session)
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Internal server error"
+    assert exc_info.value.detail == (
+        "Something went wrong inside Echidra. Try again; if it keeps happening, "
+        "the Echidra log has the details."
+    )
 
 
 def test_classify_and_store_endpoint_returns_run_id(monkeypatch):
@@ -892,7 +895,10 @@ def test_classify_and_store_endpoint_reports_missing_database(monkeypatch):
         route.endpoint(session, ingest_request("test-ingest-key"))
 
     assert exc_info.value.status_code == 503
-    assert exc_info.value.detail == "PostgreSQL storage is not configured"
+    assert exc_info.value.detail == (
+        "PostgreSQL storage is not configured. Set ECHIDRA_DATABASE_URL in .env, "
+        "then restart Echidra."
+    )
 
 
 def test_classify_and_store_endpoint_hides_persistence_failures(monkeypatch):
@@ -916,7 +922,10 @@ def test_classify_and_store_endpoint_hides_persistence_failures(monkeypatch):
         route.endpoint(session, ingest_request("test-ingest-key"))
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Internal server error"
+    assert exc_info.value.detail == (
+        "Something went wrong inside Echidra. Try again; if it keeps happening, "
+        "the Echidra log has the details."
+    )
 
 
 def test_classify_and_store_endpoint_fails_closed_without_configured_key():
@@ -1394,7 +1403,10 @@ def test_dashboard_api_keeps_500_for_errors_other_than_the_database(monkeypatch)
         route.endpoint(dashboard_request())
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Internal server error"
+    assert exc_info.value.detail == (
+        "Something went wrong inside Echidra. Try again; if it keeps happening, "
+        "the Echidra log has the details."
+    )
 
 
 def test_analytics_summary_endpoint_returns_aggregates(monkeypatch):
@@ -1462,7 +1474,7 @@ def test_analytics_blocklist_endpoint_rejects_an_inverted_range(monkeypatch):
         route.endpoint(dashboard_request(), from_ts=2000.0, to_ts=1000.0)
 
     assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == "from_ts must not be after to_ts"
+    assert exc_info.value.detail == "The range starts after it ends. Choose a valid range and apply it."
     assert calls == []
 
 
@@ -1698,7 +1710,7 @@ def test_update_issue_status_endpoint_reports_missing_issue(monkeypatch):
         route.endpoint(issue_id, IssueStatusUpdate(status="closed"), dashboard_request())
 
     assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == "Issue not found"
+    assert exc_info.value.detail == "This finding no longer exists. Reload the page."
 
 
 def test_update_issue_status_endpoint_requires_dashboard_session():
@@ -1762,7 +1774,7 @@ def test_create_persona_config_endpoint_reports_conflict_on_duplicate_id(monkeyp
         route.endpoint(dashboard_request(), payload, persona_id="custom_demo_box")
 
     assert exc_info.value.status_code == 409
-    assert exc_info.value.detail == "Persona config already exists"
+    assert exc_info.value.detail == "A persona with this ID already exists. Choose another ID."
 
 
 def test_persona_id_path_param_is_constrained_to_a_slug_on_every_route():

@@ -252,7 +252,10 @@ def test_smtp_send_fails_closed_when_repository_has_no_password(monkeypatch):
         _alert_config(smtp_username="alerts@example.com"), "dest@example.com", "subject", "body"
     )
 
-    assert err == "An SMTP username is set but no SMTP password is saved."
+    assert err == (
+        "An SMTP username is set but no SMTP password is saved. "
+        "Enter the password and save, or clear the username."
+    )
 
 
 def test_smtp_send_hides_raw_exception_when_credential_load_fails(monkeypatch, caplog):
@@ -272,7 +275,7 @@ def test_smtp_send_hides_raw_exception_when_credential_load_fails(monkeypatch, c
             _alert_config(smtp_username="alerts@example.com"), "dest@example.com", "subject", "body"
         )
 
-    assert err == "Couldn't load SMTP credentials."
+    assert err == "Couldn't load SMTP credentials. Check that the database is running, then try again."
     assert "10.0.0.5" not in err
     assert "password authentication failed" not in err
     assert any("Could not load SMTP credentials" in record.message for record in caplog.records)

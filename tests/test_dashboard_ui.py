@@ -557,6 +557,54 @@ def test_failed_requests_never_show_a_bare_status_code():
         assert 'extractErrorDetail(e, "HTTP "' not in html, page
         assert 'extractErrorDetail(err, "HTTP "' not in html, page
 
+    # Personas Analytics once showed "Couldn't load analytics: analytics 503"
+    # because these helpers threw the status instead of the server's message.
+    personas = (DASHBOARD_PUBLIC_PATH / "personas.html").read_text(encoding="utf-8")
+    for bare in ('"/personas " + r.status', '"/persona-configs " + r.status', '"analytics " + r.status'):
+        assert bare not in personas, bare
+    assert personas.count("if (!r.ok) throw new Error(await responseErrorMessage(r));") == 3
+    assert "Is the database configured?" not in personas
+    assert "Couldn\\'t load personas: ' + escHtml(requestErrorMessage(err))" in personas
+
+    # The blocklist export and Log Out show Echidra's own message when it
+    # answered, not a fixed "Try again" / "Check that Echidra is running".
+    analytics = (DASHBOARD_PUBLIC_PATH / "analytics.html").read_text(encoding="utf-8")
+    assert "Request failed (${response.status})" not in analytics
+    assert '"Couldn\'t load the blocklist. Try again."' not in analytics
+    assert "showNotice(`Couldn't load the blocklist: ${error instanceof TypeError" in analytics
+    for page in (
+        "index.html",
+        "sessions.html",
+        "analytics.html",
+        "intelligence.html",
+        "personas.html",
+        "alerts.html",
+    ):
+        html = (DASHBOARD_PUBLIC_PATH / page).read_text(encoding="utf-8")
+        assert "HTTP ${response.status}" not in html, page
+        assert '"HTTP " + r' not in html, page
+        assert "failure.fromServer = true;" in html, page
+        assert ".fromServer ? " in html, page
+
+
+def test_server_error_text_matches_the_dashboard_fallback():
+    """A 500 used to send "Internal server error", which every page showed
+    as is, so the page's own helpful fallback never appeared."""
+    from classifier.api.app import SERVER_ERROR_DETAIL
+
+    for page in (
+        "index.html",
+        "sessions.html",
+        "analytics.html",
+        "intelligence.html",
+        "personas.html",
+        "alerts.html",
+    ):
+        html = (DASHBOARD_PUBLIC_PATH / page).read_text(encoding="utf-8")
+        assert f'return "{SERVER_ERROR_DETAIL}";' in html, page
+    app_source = (DASHBOARD_PUBLIC_PATH.parents[1] / "classifier/api/app.py").read_text(encoding="utf-8")
+    assert '"Internal server error"' not in app_source
+
 
 def test_persona_and_finding_changes_confirm_what_happened():
     personas = (DASHBOARD_PUBLIC_PATH / "personas.html").read_text(encoding="utf-8")

@@ -143,6 +143,21 @@ DATABASE_DISK_FULL_DETAIL = (
     "The database's disk is full. Free some space on the database server, then try again."
 )
 DATABASE_BUSY_DETAIL = "The database took too long to answer. Try again in a moment."
+DATABASE_NOT_CONFIGURED_DETAIL = (
+    "PostgreSQL storage is not configured. Set ECHIDRA_DATABASE_URL in .env, "
+    "then restart Echidra."
+)
+# The dashboard shows a failed request's detail as is, so every detail says
+# what happened and what to do next. The 500 text matches the dashboard's own
+# fallback (requestFailedMessage) for a response with no detail.
+SERVER_ERROR_DETAIL = (
+    "Something went wrong inside Echidra. Try again; if it keeps happening, "
+    "the Echidra log has the details."
+)
+RANGE_REVERSED_DETAIL = "The range starts after it ends. Choose a valid range and apply it."
+PERSONA_EXISTS_DETAIL = "A persona with this ID already exists. Choose another ID."
+PERSONA_NOT_FOUND_DETAIL = "This persona no longer exists. Reload the page."
+ISSUE_NOT_FOUND_DETAIL = "This finding no longer exists. Reload the page."
 # Reloading a dashboard page sends a signed-out user to the sign-in page,
 # which then returns them to that page.
 DASHBOARD_SIGNED_OUT_DETAIL = "You've been signed out. Reload the page to sign in again."
@@ -717,7 +732,7 @@ def create_app() -> FastAPI:
         """
         _require_dashboard_auth(request)
         if from_ts > to_ts:
-            raise HTTPException(status_code=400, detail="from_ts must not be after to_ts")
+            raise HTTPException(status_code=400, detail=RANGE_REVERSED_DETAIL)
         try:
             repository = PostgresClassifierRepository()
             rows = repository.list_attacker_ips(since_ts=from_ts, until_ts=to_ts)
@@ -953,7 +968,7 @@ def create_app() -> FastAPI:
             raise _server_error(exc)
 
         if issue is None:
-            raise HTTPException(status_code=404, detail="Issue not found")
+            raise HTTPException(status_code=404, detail=ISSUE_NOT_FOUND_DETAIL)
         return issue
 
     @api.get(
@@ -990,7 +1005,7 @@ def create_app() -> FastAPI:
             repository = PostgresClassifierRepository()
             return repository.create_persona_config(persona_id, payload)
         except PersonaConfigAlreadyExistsError:
-            raise HTTPException(status_code=409, detail="Persona config already exists")
+            raise HTTPException(status_code=409, detail=PERSONA_EXISTS_DETAIL)
         except (DatabaseDriverMissingError, DatabaseNotConfiguredError) as exc:
             raise HTTPException(status_code=503, detail=_user_facing_error_detail(exc))
         except Exception as exc:
@@ -1018,7 +1033,7 @@ def create_app() -> FastAPI:
             raise _server_error(exc)
 
         if config is None:
-            raise HTTPException(status_code=404, detail="Persona config not found")
+            raise HTTPException(status_code=404, detail=PERSONA_NOT_FOUND_DETAIL)
         return config
 
     @api.put(
@@ -1043,7 +1058,7 @@ def create_app() -> FastAPI:
             raise _server_error(exc)
 
         if config is None:
-            raise HTTPException(status_code=404, detail="Persona config not found")
+            raise HTTPException(status_code=404, detail=PERSONA_NOT_FOUND_DETAIL)
         return config
 
     @api.delete(
@@ -1068,7 +1083,7 @@ def create_app() -> FastAPI:
             raise _server_error(exc)
 
         if not deleted:
-            raise HTTPException(status_code=404, detail="Persona config not found")
+            raise HTTPException(status_code=404, detail=PERSONA_NOT_FOUND_DETAIL)
 
     @api.get(
         "/persona-configs/{persona_id}/analytics",
@@ -1086,7 +1101,7 @@ def create_app() -> FastAPI:
         all-time (30-day trend) behavior."""
         _require_dashboard_auth(request)
         if from_ts is not None and to_ts is not None and from_ts > to_ts:
-            raise HTTPException(status_code=400, detail="from_ts must not be after to_ts")
+            raise HTTPException(status_code=400, detail=RANGE_REVERSED_DETAIL)
         try:
             repository = PostgresClassifierRepository()
             return repository.get_persona_analytics(persona_id, from_ts, to_ts)
@@ -1262,7 +1277,7 @@ def _classify_or_http_error(
         logger.exception("Unhandled exception in classify_session_endpoint: %s", exc)
         raise HTTPException(
             status_code=500,
-            detail="Internal server error",
+            detail=SERVER_ERROR_DETAIL,
         )
 
 
@@ -1286,7 +1301,7 @@ def _dispatch_test_email(config: AlertConfigRecord) -> str | None:
 def _user_facing_error_detail(exc: Exception) -> str:
     """Return an API-safe message without internal snake_case identifiers."""
     if isinstance(exc, DatabaseNotConfiguredError):
-        return "PostgreSQL storage is not configured"
+        return DATABASE_NOT_CONFIGURED_DETAIL
     if isinstance(exc, DatabaseDriverMissingError):
         return "PostgreSQL driver is missing. Install psycopg to use PostgreSQL storage."
 
@@ -1366,7 +1381,7 @@ def _server_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=503, detail=DATABASE_BUSY_DETAIL)
     if is_database_unavailable(exc):
         return HTTPException(status_code=503, detail=DATABASE_UNAVAILABLE_DETAIL)
-    return HTTPException(status_code=500, detail="Internal server error")
+    return HTTPException(status_code=500, detail=SERVER_ERROR_DETAIL)
 
 
 def _database_unavailable_page() -> HTMLResponse:

@@ -458,12 +458,15 @@
       try {
         const response = await fetch("/auth/logout", { method: "POST", signal: controller.signal });
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          // Echidra answered, so its own message says why (eg. the database is down).
+          const failure = new Error(await responseErrorMessage(response));
+          failure.fromServer = true;
+          throw failure;
         }
         window.location.assign("/auth");
       } catch (error) {
         console.error(error);
-        showNotice("Couldn't log out. Check that Echidra is running, then try again.", { error: true });
+        showNotice(error.fromServer ? error.message : "Couldn't log out. Check that Echidra is running, then try again.", { error: true });
         logoutButton.disabled = false;
         logoutButton.textContent = "Log Out";
         logoutButton.focus();

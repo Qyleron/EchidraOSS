@@ -6,6 +6,10 @@ All notable changes to Echidra are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Personas Analytics and the persona list show what went wrong and what to
+  do next, instead of a status code like "analytics 503".
+
 ## [1.1.1] - 2026-11-27
 
 ### Added

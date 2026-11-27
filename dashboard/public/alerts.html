@@ -941,11 +941,16 @@
       var timeoutId = setTimeout(function () { controller.abort(); }, 10000);
       try {
         var r = await fetch("/auth/logout", { method: "POST", signal: controller.signal });
-        if (!r.ok) { throw new Error("HTTP " + r.status); }
+        if (!r.ok) {
+          // Echidra answered, so its own message says why (eg. the database is down).
+          var failure = new Error(await responseErrorMessage(r));
+          failure.fromServer = true;
+          throw failure;
+        }
         window.location.assign("/auth");
       } catch (err) {
         console.error(err);
-        showNotice("Couldn't log out. Check that Echidra is running, then try again.", { error: true });
+        showNotice(err.fromServer ? err.message : "Couldn't log out. Check that Echidra is running, then try again.", { error: true });
         logoutButton.disabled = false;
         logoutButton.textContent = "Log Out";
         logoutButton.focus();

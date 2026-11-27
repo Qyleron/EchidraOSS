@@ -873,7 +873,7 @@ def _smtp_send(
     one, falling back to the plain-text part only if they can't do HTML.
     """
     if not config.smtp_host:
-        return "SMTP host isn't set."
+        return "SMTP host isn't set. Enter it on the Alerts page and save."
     msg = email.mime.multipart.MIMEMultipart("alternative" if html_body else "mixed")
     msg["From"] = config.smtp_from_email or config.smtp_host
     msg["To"] = recipient
@@ -890,8 +890,16 @@ def _smtp_send(
         try:
             repository = PostgresClassifierRepository()
             raw_password = repository.get_alert_smtp_password()
-        except (DatabaseDriverMissingError, DatabaseNotConfiguredError) as exc:
-            return f"Couldn't load SMTP credentials: {exc}"
+        except DatabaseNotConfiguredError:
+            return (
+                "Couldn't load SMTP credentials: PostgreSQL storage is not configured. "
+                "Set ECHIDRA_DATABASE_URL in .env, then restart Echidra."
+            )
+        except DatabaseDriverMissingError:
+            return (
+                "Couldn't load SMTP credentials: the PostgreSQL driver is missing. "
+                "Install psycopg, then restart Echidra."
+            )
         except Exception:
             # Unlike the two errors above (curated, safe operator-facing
             # text), an arbitrary exception here could be a raw psycopg
@@ -899,9 +907,12 @@ def _smtp_send(
             # the operator instead of embedding it in a message that
             # reaches the dashboard (test-email response, alert_events log).
             logger.exception("Could not load SMTP credentials for alert dispatch")
-            return "Couldn't load SMTP credentials."
+            return "Couldn't load SMTP credentials. Check that the database is running, then try again."
         if not raw_password:
-            return "An SMTP username is set but no SMTP password is saved."
+            return (
+                "An SMTP username is set but no SMTP password is saved. "
+                "Enter the password and save, or clear the username."
+            )
     # Port 465 servers expect TLS from the first byte of the connection
     # (implicit TLS) -- STARTTLS on a plaintext SMTP connection is a
     # different, incompatible protocol and would fail against them.

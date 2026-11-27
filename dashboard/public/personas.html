@@ -378,13 +378,13 @@
     // ── Fetch helpers ──────────────────────────────────────────────────────────
     async function fetchPresets() {
       var r = await fetch("/personas");
-      if (!r.ok) throw new Error("/personas " + r.status);
+      if (!r.ok) throw new Error(await responseErrorMessage(r));
       return r.json();
     }
 
     async function fetchConfigs() {
       var r = await fetch("/persona-configs");
-      if (!r.ok) throw new Error("/persona-configs " + r.status);
+      if (!r.ok) throw new Error(await responseErrorMessage(r));
       return r.json();
     }
 
@@ -395,7 +395,7 @@
       if (toTs != null) qs.push("to_ts=" + toTs);
       if (qs.length) url += "?" + qs.join("&");
       var r = await fetch(url);
-      if (!r.ok) throw new Error("analytics " + r.status);
+      if (!r.ok) throw new Error(await responseErrorMessage(r));
       return r.json();
     }
 
@@ -755,7 +755,7 @@
         renderPersonaRows(allPresets, allConfigs);
         populateSelector(allPresets, results[1]);
       } catch (err) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Could not load personas. Is the database configured?</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Couldn\'t load personas: ' + escHtml(requestErrorMessage(err)) + '</td></tr>';
         // Analytics was waiting on this list behind its first-load spinner.
         // Any early analytics request is dropped so it can't draw over this.
         if (!selectorFilled) {
@@ -1809,11 +1809,16 @@
           method: "POST",
           signal: controller.signal
         });
-        if (!response.ok) throw new Error("HTTP " + response.status);
+        if (!response.ok) {
+          // Echidra answered, so its own message says why (eg. the database is down).
+          var failure = new Error(await responseErrorMessage(response));
+          failure.fromServer = true;
+          throw failure;
+        }
         window.location.assign("/auth");
       } catch (error) {
         console.error(error);
-        showNotice("Couldn't log out. Check that Echidra is running, then try again.", { error: true });
+        showNotice(error.fromServer ? error.message : "Couldn't log out. Check that Echidra is running, then try again.", { error: true });
         logoutButton.disabled = false;
         logoutButton.textContent = "Log Out";
         logoutButton.focus();
