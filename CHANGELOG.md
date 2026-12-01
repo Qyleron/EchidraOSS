@@ -6,6 +6,13 @@ All notable changes to Echidra are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- Dashboard responses now include standard security headers
+  (Content-Security-Policy, X-Frame-Options, X-Content-Type-Options,
+  Referrer-Policy, Permissions-Policy): other sites can't embed the
+  dashboard, and pages load scripts only from Echidra and the two CDNs that
+  host its map and Excel export libraries.
+
 ## [1.1.2] - 2026-12-01
 
 ### Fixed

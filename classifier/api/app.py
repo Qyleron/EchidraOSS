@@ -131,6 +131,45 @@ _NO_STORE_EXEMPT_PATHS = {
     "/redoc",
 }
 _NO_STORE_EXEMPT_PREFIXES = ("/assets/",)
+# Sent on every response. HSTS is deliberately absent: it belongs to the TLS
+# proxy in front of Echidra (nginx, Caddy), and sending it from here over an
+# SSH tunnel or plain HTTP could pin browsers to HTTPS that isn't there.
+_SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+# Sent on HTML pages only. Every source here is one the dashboard really
+# loads: cdnjs for Leaflet (the Analytics map, its CSS and marker images),
+# jsDelivr for the Excel export (JSZip, xlsx-js-style), OpenStreetMap for
+# the map tiles. 'unsafe-inline' stays because every page keeps its script
+# and some styles inline; moving them into files would let it go.
+_DASHBOARD_CONTENT_SECURITY_POLICY = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+        "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
+        "img-src 'self' data: https://cdnjs.cloudflare.com https://*.tile.openstreetmap.org",
+        # The library folders are listed only so the browser's developer
+        # tools can fetch their .js.map debug files without a red console
+        # error. Only those exact library folders, never the whole CDN, so
+        # page scripts still can't send data anywhere else.
+        "connect-src 'self'"
+        " https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/"
+        " https://cdn.jsdelivr.net/npm/jszip@3.10.1/"
+        " https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/",
+        "font-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+# FastAPI's own API pages load Swagger UI / ReDoc from elsewhere and would
+# break under the dashboard's policy.
+_CSP_EXEMPT_PATHS = {"/docs", "/redoc", "/docs/oauth2-redirect"}
 INGEST_API_KEY_ENV = "ECHIDRA_INGEST_API_KEY"
 INGEST_API_KEY_HEADER = "x-api-key"
 ALLOW_SIGNUPS_ENV = "ECHIDRA_ALLOW_SIGNUPS"
@@ -341,6 +380,18 @@ def create_app() -> FastAPI:
                 if key == "Pragma" and existing and "no-cache" in existing.lower():
                     continue
                 response.headers[key] = value
+        return response
+
+    @api.middleware("http")
+    async def _apply_security_headers(request: Request, call_next):
+        """Add the standard browser security headers to every response, and
+        the Content-Security-Policy to every HTML page except FastAPI's docs."""
+        response = await call_next(request)
+        for key, value in _SECURITY_HEADERS.items():
+            response.headers.setdefault(key, value)
+        content_type = response.headers.get("content-type", "")
+        if content_type.startswith("text/html") and request.url.path not in _CSP_EXEMPT_PATHS:
+            response.headers.setdefault("Content-Security-Policy", _DASHBOARD_CONTENT_SECURITY_POLICY)
         return response
 
     @api.get("/health", tags=["service"])

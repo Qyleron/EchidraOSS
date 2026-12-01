@@ -329,6 +329,93 @@ def test_auth_route_no_store_header_is_not_duplicated_by_middleware():
     assert len(raw_cache_control_headers) == 1
 
 
+@pytest.mark.parametrize("path", ["/auth", "/health", "/reports/summary", "/docs"])
+def test_every_response_carries_the_browser_security_headers(path):
+    """Clickjacking, type sniffing, referrer leaks and device permissions are
+    covered on every route, public or not, HTML or JSON."""
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app_module.app)
+
+    response = client.get(path)
+
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "same-origin"
+    assert "camera=()" in response.headers["permissions-policy"]
+    assert response.headers["cross-origin-opener-policy"] == "same-origin"
+    assert "strict-transport-security" not in response.headers
+
+
+def test_dashboard_html_pages_get_the_content_security_policy():
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app_module.app)
+
+    response = client.get("/auth")
+
+    csp = response.headers["content-security-policy"]
+    assert "default-src 'self'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "object-src 'none'" in csp
+    assert "connect-src 'self'" in csp
+    raw_csp_headers = [
+        value for key, value in response.headers.raw if key.lower() == b"content-security-policy"
+    ]
+    assert len(raw_csp_headers) == 1
+
+
+@pytest.mark.parametrize("path", ["/docs", "/health"])
+def test_content_security_policy_skips_api_docs_and_json(path):
+    """FastAPI's /docs loads Swagger UI from a CDN and would break under the
+    dashboard policy; JSON responses don't need one."""
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app_module.app)
+
+    response = client.get(path)
+
+    assert "content-security-policy" not in response.headers
+
+
+def test_content_security_policy_allows_every_external_source_the_dashboard_loads():
+    """If a page starts loading a script, stylesheet or image from a new
+    host, the policy must list it or the browser silently blocks it."""
+    from pathlib import Path
+
+    csp = app_module._DASHBOARD_CONTENT_SECURITY_POLICY
+    pages = Path(app_module.__file__).resolve().parents[2] / "dashboard" / "public"
+    hosts = set()
+    for page in pages.glob("*.html"):
+        hosts.update(re.findall(r'(?:src|href)="https://([^/"]+)/', page.read_text()))
+
+    assert hosts, "expected the dashboard to load at least one external file"
+    for host in hosts:
+        assert f"https://{host}" in csp, host
+    assert "https://*.tile.openstreetmap.org" in csp
+
+
+def test_connect_src_opens_only_the_library_folders_for_source_maps():
+    """Developer tools fetch each library's .js.map from the folder the
+    script came from; connect-src must allow exactly those folders (so the
+    console stays clean) and never a whole CDN host."""
+    from pathlib import Path
+
+    csp = app_module._DASHBOARD_CONTENT_SECURITY_POLICY
+    connect_src = next(part for part in csp.split("; ") if part.startswith("connect-src"))
+    pages = Path(app_module.__file__).resolve().parents[2] / "dashboard" / "public"
+    script_urls = set()
+    for page in pages.glob("*.html"):
+        script_urls.update(re.findall(r'<script src="(https://[^"]+)"', page.read_text()))
+
+    assert script_urls
+    for url in script_urls:
+        folder = url.rsplit("/dist/", 1)[0] + "/" if "/dist/" in url else url.rsplit("/", 1)[0] + "/"
+        assert folder in connect_src, url
+    for source in connect_src.split()[1:]:
+        assert source == "'self'" or source.count("/") > 3, source
+
+
 def test_personas_endpoint_never_returns_decoy_credential_values():
     """/personas must expose only a count, never the actual username/password."""
     route = route_for("/personas", "GET")
