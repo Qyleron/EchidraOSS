@@ -6,6 +6,8 @@ All notable changes to Echidra are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-01
+
 ### Fixed
 - Personas Analytics loads quickly for personas with many sessions; it used
   to time out on large databases.
