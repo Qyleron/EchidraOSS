@@ -13,7 +13,7 @@ from honeypot.network.telnet_handler import DO, IAC, WILL, TelnetHandler
 """
 These tests exercise TelnetHandler without opening a real network socket.
 FakeReader serves a fixed IAC negotiation chunk (read) followed by a sequence
-of login/password lines (readline), matching how TelnetHandler consumes input.
+of login/password lines (readuntil), matching how TelnetHandler consumes input.
 FakeWriter stores everything the honeypot would send back for inspection.
 """
 
@@ -45,7 +45,7 @@ class FakeReader:
     """Small stand-in for asyncio's StreamReader for a Telnet session.
 
     `initial` is returned once by read(), covering IAC option negotiation.
-    `lines` are returned one at a time by readline(), covering the
+    `lines` are returned one at a time by readuntil(), covering the
     login/password exchange.
     """
 
@@ -61,7 +61,7 @@ class FakeReader:
         data, self._initial = self._initial[:n], self._initial[n:]
         return data
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         await asyncio.sleep(0)
         if self._lines:
             return self._lines.pop(0)
@@ -276,7 +276,7 @@ class ResetReader:
         await asyncio.sleep(0)
         return b""
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         await asyncio.sleep(0)
         raise ConnectionResetError("Connection reset by peer")
 

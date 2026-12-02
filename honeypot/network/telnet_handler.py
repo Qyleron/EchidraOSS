@@ -7,6 +7,7 @@ import logging
 
 from honeypot.logging.session_logger import SessionLogger, finalize_and_schedule
 from honeypot.network.config import READ_TIMEOUT, SESSION_LOG_PATH, get_active_persona
+from honeypot.network.line_reader import LineTooLong, cut_line, read_line
 from honeypot.network.protocol_session import ProtocolSession
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,13 @@ class TelnetHandler:
             # broken pipe, etc.) -- normal for an internet-facing listener,
             # not a protocol/input error worth logging as one.
             end_reason = "disconnect"
+        except LineTooLong as exc:
+            self.session.log_command(cut_line(exc.head.decode(errors="ignore")))
+            logger.info(
+                "Session %s ended: it reached the 64 KB limit for one line.",
+                self.session.session_id,
+            )
+            end_reason = "limit"
         except Exception:
             logger.exception("Telnet handler error from %s", self.peer)
             end_reason = "error"
@@ -136,11 +144,11 @@ class TelnetHandler:
         if b"\r" not in data and b"\n" not in data:
             try:
                 more = await asyncio.wait_for(
-                    self.reader.readline(),
+                    read_line(self.reader),
                     timeout=READ_TIMEOUT,
                 )
-            except asyncio.TimeoutError:
-                raise
+            except LineTooLong as exc:
+                raise LineTooLong(data + exc.head) from None
             if not more and not data:
                 return None, b""
             data += more

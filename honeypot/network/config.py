@@ -78,6 +78,10 @@ MAX_CONNECTIONS = _positive_int_from_env("ECHIDRA_MAX_CONNECTIONS", 100)
 # Seconds to wait for a client command before closing the session
 READ_TIMEOUT = _positive_int_from_env("ECHIDRA_READ_TIMEOUT", 60)
 
+# Most time (seconds) and shell commands one SSH session may use
+MAX_SESSION_SECONDS = _positive_int_from_env("ECHIDRA_MAX_SESSION_SECONDS", 3600)
+MAX_SESSION_COMMANDS = _positive_int_from_env("ECHIDRA_MAX_SESSION_COMMANDS", 1000)
+
 # Append-only structured records consumed by the classifier
 SESSION_LOG_PATH = os.getenv("ECHIDRA_SESSION_LOG", "logs/sessions.jsonl")
 

@@ -64,7 +64,7 @@ class SessionRecord(BaseModel):
     started_at: float
     ended_at: float
     duration_seconds: float = Field(ge=0)
-    end_reason: Literal["logout", "timeout", "disconnect", "shutdown", "error"]
+    end_reason: Literal["logout", "timeout", "disconnect", "shutdown", "error", "limit"]
     command_count: int = Field(ge=0)
     commands: list[CommandEvent]
     decoy_files_surfaced: list[str] = Field(default_factory=list)

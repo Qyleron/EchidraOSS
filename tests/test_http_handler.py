@@ -12,7 +12,7 @@ from honeypot.network.http_handler import HttpHandler, _server_kind
 
 """
 These tests exercise HttpHandler without opening a real network socket.
-FakeReader replays raw request bytes line-by-line (readline) and serves the
+FakeReader replays raw request bytes line-by-line (readuntil) and serves the
 request body from a separate buffer (read), matching how HttpHandler consumes
 headers and bodies. FakeWriter stores the response for inspection.
 """
@@ -48,7 +48,7 @@ class FakeReader:
         self._lines = raw.splitlines(keepends=True)
         self._body = body
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         await asyncio.sleep(0)
         if self._lines:
             return self._lines.pop(0)
@@ -70,14 +70,16 @@ class FakeReader:
 class OverrunReader:
     """Reader that simulates a too-long header line arriving from the client.
 
-    Real asyncio.StreamReader.readline() catches its own internal
-    LimitOverrunError and re-raises it as a plain ValueError -- that's the
-    exception callers actually see, so this fake matches that contract.
+    Real asyncio.StreamReader.readuntil() raises LimitOverrunError and keeps
+    the buffered bytes, so this fake matches that contract.
     """
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         await asyncio.sleep(0)
-        raise ValueError("line too long")
+        raise asyncio.LimitOverrunError("line too long", 65537)
+
+    async def read(self, n):
+        return b"A" * n
 
 
 def read_records(log_path):
@@ -444,7 +446,7 @@ async def test_http_malformed_request_does_not_crash(tmp_path):
 
 @pytest.mark.asyncio
 async def test_http_malformed_oversized_input_does_not_crash(tmp_path):
-    """An overrun header line should surface as an error probe, not a silent disconnect."""
+    """An overrun line ends the session as a limit, with its start kept."""
     writer = FakeWriter()
     log_path = tmp_path / "sessions.jsonl"
     handler = HttpHandler(OverrunReader(), writer, session_logger=SessionLogger(str(log_path)))
@@ -453,5 +455,6 @@ async def test_http_malformed_oversized_input_does_not_crash(tmp_path):
 
     records = read_records(log_path)
     assert len(records) == 1
-    assert records[0]["end_reason"] == "error"
+    assert records[0]["end_reason"] == "limit"
+    assert records[0]["commands"][0]["cmd"] == "A" * 1000 + "…[cut: line over 64 KB]"
     assert writer.closed is True

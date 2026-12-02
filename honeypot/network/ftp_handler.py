@@ -8,6 +8,7 @@ import re
 
 from honeypot.logging.session_logger import SessionLogger, finalize_and_schedule
 from honeypot.network.config import READ_TIMEOUT, SESSION_LOG_PATH, get_active_persona
+from honeypot.network.line_reader import LineTooLong, cut_line, read_line
 from honeypot.network.protocol_session import ProtocolSession
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,13 @@ class FtpHandler:
             end_reason = "timeout"
         except asyncio.CancelledError:
             end_reason = "shutdown"
+        except LineTooLong as exc:
+            self.session.log_command(cut_line(exc.head.decode(errors="ignore")))
+            logger.info(
+                "Session %s ended: it reached the 64 KB limit for one line.",
+                self.session.session_id,
+            )
+            end_reason = "limit"
         except Exception:
             logger.exception("FTP handler error from %s", self.peer)
             end_reason = "error"
@@ -126,13 +134,16 @@ class FtpHandler:
             except asyncio.TimeoutError:
                 rest = b""
         else:
-            rest = await asyncio.wait_for(self.reader.readline(), timeout=READ_TIMEOUT)
+            try:
+                rest = await asyncio.wait_for(read_line(self.reader), timeout=READ_TIMEOUT)
+            except LineTooLong as exc:
+                raise LineTooLong(first + exc.head) from None
         return _describe_first_message(first + rest)
 
     async def _read_command(self) -> str | None:
         try:
             data = await asyncio.wait_for(
-                self.reader.readline(),
+                read_line(self.reader),
                 timeout=READ_TIMEOUT,
             )
         except asyncio.TimeoutError:

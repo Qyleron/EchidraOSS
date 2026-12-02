@@ -66,6 +66,13 @@ def test_schema_requires_geoip_coordinates_as_a_pair():
         SessionRecord.model_validate(record)
 
 
+def test_schema_accepts_a_session_that_reached_a_limit():
+    record = valid_record()
+    record["end_reason"] = "limit"
+
+    assert SessionRecord.model_validate(record).end_reason == "limit"
+
+
 def test_schema_rejects_unknown_end_reason():
     """Only lifecycle reasons the protocol handlers actually emit should be accepted."""
     record = valid_record()

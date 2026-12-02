@@ -44,7 +44,7 @@ class BufferReader:
 
     The handler reads the first byte on its own (to spot TLS and
     remote-desktop openings) and the rest line by line, so this supports
-    both read(n) and readline() over one buffer.
+    both read(n) and readuntil() over one buffer.
     """
 
     def __init__(self, data: bytes):
@@ -57,7 +57,7 @@ class BufferReader:
         chunk, self.data = self.data[:n], self.data[n:]
         return chunk
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         await asyncio.sleep(0)
         index = self.data.find(b"\n")
         end = len(self.data) if index < 0 else index + 1
@@ -75,18 +75,16 @@ class FakeReader(BufferReader):
 class OverrunReader(BufferReader):
     """Reader that simulates a too-long line arriving from the client.
 
-    Real asyncio.StreamReader.readline() catches its own internal
-    LimitOverrunError and re-raises it as a plain ValueError -- that's the
-    exception callers actually see, so this fake matches that contract
-    instead of leaking the internal LimitOverrunError type.
+    Real asyncio.StreamReader.readuntil() raises LimitOverrunError and keeps
+    the buffered bytes, so this fake matches that contract.
     """
 
     def __init__(self):
-        super().__init__(b"A")
+        super().__init__(b"A" * 70_000)
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         await asyncio.sleep(0)
-        raise ValueError("line too long")
+        raise asyncio.LimitOverrunError("line too long", 65537)
 
 
 class RawLineReader(BufferReader):
@@ -224,11 +222,11 @@ async def test_ftp_malformed_oversized_input_does_not_crash(tmp_path):
 
     records = read_records(log_path)
     assert len(records) == 1
-    assert records[0]["end_reason"] == "error"
+    assert records[0]["end_reason"] == "limit"
     assert writer.closed is True
-    # Nothing was actually received before the overrun, so there is nothing
-    # to capture — the record itself (proof the probe wasn't lost) is what matters.
-    assert records[0]["command_count"] == 0
+    # The start of the line is kept as evidence.
+    assert records[0]["command_count"] == 1
+    assert records[0]["commands"][0]["cmd"] == "A" * 1000 + "…[cut: line over 64 KB]"
 
 
 @pytest.mark.asyncio

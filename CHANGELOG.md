@@ -6,6 +6,12 @@ All notable changes to Echidra are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- SSH sessions now have limits: one hour and 1,000 commands by default
+  (`ECHIDRA_MAX_SESSION_SECONDS`, `ECHIDRA_MAX_SESSION_COMMANDS`). Sessions
+  that reach a limit, or send a single line over 64 KB, close cleanly with
+  the end reason `limit` instead of an error and traceback.
+
 ### Security
 - Dashboard responses now include standard security headers
   (Content-Security-Policy, X-Frame-Options, X-Content-Type-Options,

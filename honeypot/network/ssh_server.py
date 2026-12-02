@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 
 import asyncssh
 
@@ -21,12 +22,15 @@ from honeypot.logging.session_logger import SessionLogger, finalize_and_schedule
 from honeypot.network.config import (
     HOST,
     MAX_CONNECTIONS,
+    MAX_SESSION_COMMANDS,
+    MAX_SESSION_SECONDS,
     PORT,
     READ_TIMEOUT,
     SESSION_LOG_PATH,
     SSH_HOST_KEY_PATH,
     get_active_persona,
 )
+from honeypot.network.line_reader import MAX_LINE_LENGTH, cut_line
 from honeypot.network.ssh_keys import ensure_host_key, ensure_host_keys
 from honeypot.network.ssh_profile import SshProfile, profile_for_banner
 from classifier.alerts import _maybe_send_alert
@@ -110,6 +114,9 @@ class HoneypotSSHServer(asyncssh.SSHServer):
         self._conn: asyncssh.SSHServerConnection | None = None
         self._auth_started = False
         self._password_sent = False
+        # Login and password lines in the session record, which don't count
+        # towards the command limit.
+        self._login_entries = 0
         self._client_host_key_algs: list[str] | None = None
 
     def connection_made(self, conn: asyncssh.SSHServerConnection) -> None:
@@ -205,9 +212,27 @@ class HoneypotSSHServer(asyncssh.SSHServer):
         password = password.strip()
         if password:
             self.session.log_command(f"password: {password}")
+        self._login_entries = self.session.command_count
 
         await asyncio.sleep(random.uniform(*AUTH_DELAY_RANGE))
         return True
+
+    def seconds_left(self) -> float:
+        """How long this session may still last."""
+        return MAX_SESSION_SECONDS - (time.time() - self.session.start_time)
+
+    def limit_reached(self) -> str | None:
+        """The session limit that has been reached, worded for the log."""
+        if self.session.command_count - self._login_entries >= MAX_SESSION_COMMANDS:
+            return f"the {MAX_SESSION_COMMANDS:,}-command limit (ECHIDRA_MAX_SESSION_COMMANDS)"
+        if self.seconds_left() <= 0:
+            return f"the {MAX_SESSION_SECONDS:,}-second limit (ECHIDRA_MAX_SESSION_SECONDS)"
+        return None
+
+    def close_connection(self) -> None:
+        """Drop the whole connection, so no new channel can reopen it."""
+        if self._conn is not None:
+            self._conn.close()
 
     def _finalize(self, end_reason: str) -> None:
         """Log the session exactly once, however the connection ended.
@@ -264,8 +289,11 @@ async def handle_shell(process: asyncssh.SSHServerProcess) -> None:
     live_task = asyncio.create_task(live_classifier.run())
 
     end_reason = "disconnect"
+    limit = server.limit_reached()
     try:
-        if process.command:
+        if limit:
+            end_reason = "limit"
+        elif process.command:
             # A non-interactive client (`ssh host "whoami"`) -- run the one
             # command through the same engine and exit, no shell loop. Not
             # "logout": no exit was typed, the client just ran one command.
@@ -279,12 +307,25 @@ async def handle_shell(process: asyncssh.SSHServerProcess) -> None:
             process.stdout.write(engine.build_banner(session))
 
             while True:
+                limit = server.limit_reached()
+                if limit:
+                    end_reason = "limit"
+                    break
+
+                seconds_left = server.seconds_left()
                 try:
                     line = await asyncio.wait_for(
                         process.stdin.readline(),
-                        timeout=READ_TIMEOUT,
+                        timeout=min(READ_TIMEOUT, seconds_left),
                     )
                 except asyncio.TimeoutError:
+                    if seconds_left <= READ_TIMEOUT:
+                        limit = (
+                            f"the {MAX_SESSION_SECONDS:,}-second limit "
+                            "(ECHIDRA_MAX_SESSION_SECONDS)"
+                        )
+                        end_reason = "limit"
+                        break
                     # bash's own TMOUT wording
                     process.stdout.write(
                         "\ntimed out waiting for input: auto-logout\n"
@@ -294,6 +335,12 @@ async def handle_shell(process: asyncssh.SSHServerProcess) -> None:
 
                 if not line:
                     end_reason = "disconnect"
+                    break
+
+                if len(line) > MAX_LINE_LENGTH:
+                    session.log_command(cut_line(line))
+                    limit = "the 64 KB limit for one line"
+                    end_reason = "limit"
                     break
 
                 response = engine.process(line.rstrip("\r\n"), session)
@@ -322,12 +369,16 @@ async def handle_shell(process: asyncssh.SSHServerProcess) -> None:
         await asyncio.gather(live_task, return_exceptions=True)
         server.end_reason = end_reason
         server._finalize(end_reason)
+        if limit:
+            logger.info("Session %s ended: it reached %s.", session.session_id, limit)
         # Returning from a process_factory handler does not close the SSH
         # channel by itself (asyncssh just lets the coroutine finish as a
         # background task) -- without this, the client hangs waiting for
         # EOF that never comes.
         if not process.channel.is_closing():
             process.exit(0)
+        if limit:
+            server.close_connection()
 
 
 class SSHListener:

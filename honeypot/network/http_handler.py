@@ -8,6 +8,7 @@ import logging
 
 from honeypot.logging.session_logger import SessionLogger, finalize_and_schedule
 from honeypot.network.config import READ_TIMEOUT, SESSION_LOG_PATH, get_active_persona
+from honeypot.network.line_reader import LineTooLong, cut_line, read_line
 from honeypot.network.protocol_session import ProtocolSession
 
 logger = logging.getLogger(__name__)
@@ -376,6 +377,17 @@ class HttpHandler:
             end_reason = "timeout"
         except asyncio.CancelledError:
             end_reason = "shutdown"
+        except LineTooLong as exc:
+            # The request line and headers before the long one, then its start
+            *earlier, start = exc.head.decode(errors="ignore").split("\n")
+            if earlier:
+                self.session.log_command(earlier[0].strip())
+            self.session.log_command(cut_line(start))
+            logger.info(
+                "Session %s ended: it reached the 64 KB limit for one line.",
+                self.session.session_id,
+            )
+            end_reason = "limit"
         except Exception:
             logger.exception("HTTP handler error from %s", self.peer)
             end_reason = "error"
@@ -391,7 +403,10 @@ class HttpHandler:
     async def _read_headers(self) -> bytes:
         data = b""
         while len(data) < 16384:
-            line = await self.reader.readline()
+            try:
+                line = await read_line(self.reader)
+            except LineTooLong as exc:
+                raise LineTooLong(data + exc.head) from None
             if not line:
                 break
             data += line

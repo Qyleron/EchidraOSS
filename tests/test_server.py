@@ -13,7 +13,7 @@ class LFReader:
     def __init__(self, payload: bytes):
         self.payload = payload
 
-    async def readline(self):
+    async def readuntil(self, separator=b"\n"):
         if not self.payload:
             return b""
         newline_index = self.payload.find(b"\n")
