@@ -6,6 +6,10 @@ All notable changes to Echidra are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `echidra status` shows when the last email or Slack alert failed, and what
+  to do about it.
+
 ### Changed
 - SSH sessions now have limits: one hour and 1,000 commands by default
   (`ECHIDRA_MAX_SESSION_SECONDS`, `ECHIDRA_MAX_SESSION_COMMANDS`). Sessions

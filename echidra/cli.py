@@ -998,6 +998,34 @@ def _check_database() -> None:
     print(f"    Sessions classified: {summary.total_runs}")
     print(f"    Elevated-risk runs:  {summary.elevated_runs}")
     print(f"    Distinct personas:   {summary.distinct_personas}")
+    _check_alerts(repository)
+
+
+# How long a failed alert keeps showing when nothing has been sent since.
+_FAILED_ALERT_DAYS = 7
+
+
+def _check_alerts(repository) -> None:
+    """Say so when the newest alert on a channel failed, and what to do."""
+    try:
+        events = repository.list_alert_events(limit=100)
+    except Exception:
+        print("  Alerts: couldn't read the alert history. Check that the database is "
+              "running, then try again.")
+        return
+
+    for channel, name in (("email", "email"), ("slack", "Slack")):
+        # Newest first, so the first match is the last attempt.
+        last = next((event for event in events if event.channel == channel), None)
+        if last is None or last.success:
+            continue
+        if time.time() - last.sent_at.timestamp() > _FAILED_ALERT_DAYS * 86_400:
+            continue
+        when = last.sent_at.astimezone().strftime("%-d %b, %H:%M")
+        reason = last.error_message or "Alert History on the dashboard's Alerts page has the details."
+        article = "an" if channel == "email" else "a"
+        print(f"  Alerts: the last {name} alert failed ({when}). {reason}")
+        print(f"          This line goes away once {article} {name} alert is delivered.")
 
 
 # ---------------------------------------------------------------------------

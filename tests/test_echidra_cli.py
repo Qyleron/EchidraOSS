@@ -339,6 +339,9 @@ def test_check_database_reports_session_counts_when_connected(monkeypatch, capsy
         def get_dashboard_report_summary(self):
             return summary
 
+        def list_alert_events(self, *, limit):
+            return [_alert_event("email", False, 1, "Check the host and port.")]
+
     import classifier.storage as storage_module
     monkeypatch.setattr(storage_module, "PostgresClassifierRepository", FakeRepository)
 
@@ -348,6 +351,84 @@ def test_check_database_reports_session_counts_when_connected(monkeypatch, capsy
     assert "connected" in captured.out
     assert "42" in captured.out
     assert "7" in captured.out
+    assert "the last email alert failed" in captured.out
+
+
+def _alert_event(channel, success, hours_ago, error=None):
+    from datetime import datetime, timedelta, timezone
+
+    from classifier.storage import AlertEventRecord
+
+    return AlertEventRecord(
+        persona_id="generic_linux",
+        risk_level="high",
+        channel=channel,
+        contact_email="secops@example.com" if channel == "email" else None,
+        sent_at=datetime.now(timezone.utc) - timedelta(hours=hours_ago),
+        success=success,
+        error_message=error,
+    )
+
+
+def _alerts_output(capsys, *events):
+    """Output for these alert results, newest first as the database returns them."""
+    class FakeRepository:
+        def list_alert_events(self, *, limit):
+            return list(events)
+
+    cli._check_alerts(FakeRepository())
+    return capsys.readouterr().out
+
+
+def test_status_shows_the_last_failed_alert_and_its_reason(capsys):
+    out = _alerts_output(capsys, _alert_event("email", False, 1, "Check the host and port."))
+
+    assert "Alerts: the last email alert failed (" in out
+    assert "Check the host and port." in out
+    assert "This line goes away once an email alert is delivered." in out
+    assert "secops@example.com" not in out
+
+
+def test_status_is_quiet_once_an_alert_was_delivered_again(capsys):
+    assert _alerts_output(
+        capsys,
+        _alert_event("slack", True, 1),
+        _alert_event("slack", False, 2, "Check the webhook URL."),
+    ) == ""
+
+
+def test_status_checks_email_and_slack_separately(capsys):
+    out = _alerts_output(
+        capsys,
+        _alert_event("slack", True, 1),
+        _alert_event("email", False, 2, "Check the host and port."),
+    )
+
+    assert "the last email alert failed" in out
+    assert "Slack" not in out
+
+
+def test_status_shows_a_failed_slack_alert_with_its_own_name(capsys):
+    out = _alerts_output(capsys, _alert_event("slack", False, 1, "Check the webhook URL."))
+
+    assert "the last Slack alert failed" in out
+    assert "once a Slack alert is delivered" in out
+
+
+def test_status_stops_showing_a_failed_alert_after_a_week(capsys):
+    assert _alerts_output(capsys, _alert_event("email", False, 8 * 24, "Check the host.")) == ""
+
+
+def test_status_says_so_when_the_alert_history_cannot_be_read(capsys):
+    class BrokenRepository:
+        def list_alert_events(self, *, limit):
+            raise RuntimeError("connection lost")
+
+    cli._check_alerts(BrokenRepository())
+
+    out = capsys.readouterr().out
+    assert "couldn't read the alert history. Check that the database is running" in out
+    assert "connection lost" not in out
 
 
 @pytest.mark.parametrize(
