@@ -15,4 +15,4 @@ starlette==1.10.0
 uvicorn==0.54.0
 geoip2fast==1.2.2
 cryptography>=42.0.0,<51.0.0
-asyncssh==2.24.1
+asyncssh==2.24.2
