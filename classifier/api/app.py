@@ -137,7 +137,9 @@ _NO_STORE_EXEMPT_PREFIXES = ("/assets/",)
 _SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "same-origin",
+    # Not "same-origin": OpenStreetMap refuses map tile requests that arrive
+    # without a Referer. Other sites still only see the dashboard's origin.
+    "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
