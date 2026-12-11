@@ -1,5 +1,5 @@
 # Pinned by digest (Dependabot keeps it current); the tag is kept for readability.
-FROM python:3.11-slim@sha256:0dd364ba7e10242f07755449e3a3d0e35f9efd987952737b90def6709ab0c5ce
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # tzdata provides the /usr/share/zoneinfo database that /etc/localtime
 # (bind-mounted from the host in docker-compose.yml) resolves against --
